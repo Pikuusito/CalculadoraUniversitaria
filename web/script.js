@@ -17,6 +17,9 @@ const tabs = {
 };
 const heroTitle = document.getElementById('hero-title');
 const heroDescription = document.getElementById('hero-description');
+const hero = heroTitle.closest('.hero');
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const runningAnimations = new WeakMap();
 let activeTab = 'curso';
 
 const components = {
@@ -80,6 +83,16 @@ let toastTemplate;
 let goalRows;
 let displayedProgress;
 
+function animateArrival(element, distance = 8) {
+    runningAnimations.get(element)?.cancel();
+    if (reducedMotion.matches || !element.animate) return;
+
+    runningAnimations.set(element, element.animate([
+        { opacity: 0, transform: `translateY(${distance}px)` },
+        { opacity: 1, transform: 'translateY(0)' }
+    ], { duration: 300, easing: 'cubic-bezier(.2,.75,.25,1)' }));
+}
+
 function switchTab(tab) {
     if (tab === activeTab) return;
 
@@ -88,6 +101,11 @@ function switchTab(tab) {
     setTabActive(next, true);
     heroTitle.textContent = next.title;
     heroDescription.textContent = next.description;
+    hero.classList.toggle('is-pga', tab === 'pga');
+    animateArrival(heroTitle.parentElement);
+    // Animate the columns individually so the sticky summary keeps its positioning.
+    animateArrival(next.view.querySelector('.editor-panel'));
+    animateArrival(next.view.querySelector('.result-panel'), 12);
     activeTab = tab;
 }
 
@@ -108,6 +126,7 @@ function toggleSubnotes(compId) {
     if (checked) {
         if (list.children.length === 0) addSubnote(compId, false);
         updateUnitAverage(component);
+        animateArrival(multi, 5);
     }
 }
 
@@ -143,7 +162,10 @@ function addSubnote(compId, focus = true) {
     const component = components[compId];
     subnoteFields.set(row, { weight, grade, component, acceptedWeight: '' });
     component.subnotes.list.appendChild(row);
-    if (focus) weight.focus();
+    if (focus) {
+        weight.focus();
+        animateArrival(row, 5);
+    }
 }
 
 function markInvalid(input) {
@@ -313,13 +335,17 @@ function calculateCourse() {
 
     const complete = progress >= 100;
     const result = courseResult;
-    result.points.textContent = points.toFixed(2);
+    const approved = complete && points >= NOTA_MINIMA;
+    const justApproved = approved && !result.score.classList.contains('is-approved');
+    const showGoals = result.goals.hidden && !complete;
+    updateScore(result.points, points);
+    result.score.classList.toggle('is-approved', approved);
+    result.score.classList.toggle('celebrate', justApproved);
     result.goals.hidden = complete;
     result.finalMessage.hidden = !complete;
     updateCourseProgress(progress);
 
     if (complete) {
-        const approved = points >= NOTA_MINIMA;
         result.finalMessage.classList.toggle('approved', approved);
         result.finalMessage.classList.toggle('failed', !approved);
         result.finalMessage.textContent = approved ? 'Curso aprobado' : 'Curso reprobado';
@@ -331,6 +357,7 @@ function calculateCourse() {
         showToast('Matemáticamente difícil. Revisa metas.', 'error');
     }
 
+    if (showGoals) animateArrival(result.goals);
     revealResult(result);
 }
 
@@ -357,8 +384,14 @@ function renderCourseGoals(points, progress) {
         let label;
 
         if (needed <= 0) {
-            status = 'status-ok';
-            label = 'Alcanzada';
+            possible = true;
+            if (answer.className !== 'status-ok') {
+                answer.className = 'status-ok';
+                answer.replaceChildren(createTemplate(
+                    '<svg class="icon" role="img" aria-label="Meta alcanzada"><title>Meta alcanzada</title><use href="#icon-check"></use></svg>'
+                ));
+            }
+            continue;
         } else if (needed > 20) {
             status = 'status-bad';
             label = '>20';
@@ -392,8 +425,16 @@ function updateCourseProgress(progress) {
 function revealResult({ panel, score }) {
     const { top, bottom } = score.getBoundingClientRect();
     if (top < 0 || bottom > window.innerHeight) {
-        panel.scrollIntoView({ block: 'nearest' });
+        panel.scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'instant' : 'smooth' });
     }
+}
+
+function updateScore(element, points) {
+    const label = points.toFixed(2);
+    if (element.textContent === label) return;
+
+    element.textContent = label;
+    animateArrival(element);
 }
 
 function setupStickySummary(column) {
@@ -448,6 +489,8 @@ function resetCourse() {
     const result = courseResult;
     updateCourseTitle();
     result.points.textContent = '—';
+    runningAnimations.get(result.points)?.cancel();
+    result.score.classList.remove('is-approved', 'celebrate');
     result.goals.hidden = true;
     result.finalMessage.hidden = true;
     courseResetButton.disabled = true;
@@ -483,7 +526,10 @@ function addPgaCourse(focus = false) {
         credits: row.querySelector('.pga-creditos')
     });
     pgaList.appendChild(row);
-    if (focus) row.querySelector('.pga-nombre').focus();
+    if (focus) {
+        row.querySelector('.pga-nombre').focus();
+        animateArrival(row, 5);
+    }
 }
 
 function calculatePga() {
@@ -513,7 +559,7 @@ function calculatePga() {
 
     const pga = totalPoints / totalCredits;
     const result = pgaResult;
-    result.value.textContent = pga.toFixed(2);
+    updateScore(result.value, pga);
     result.reset.hidden = false;
     result.message.hidden = false;
 
@@ -530,6 +576,7 @@ function calculatePga() {
 }
 
 function resetPga() {
+    runningAnimations.get(pgaResult.value)?.cancel();
     pgaResult.value.textContent = '—';
     pgaResult.message.hidden = true;
     pgaResult.reset.hidden = true;
