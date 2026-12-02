@@ -6,18 +6,18 @@ El proyecto cuenta con **dos versiones** que comparten la misma lógica matemát
 
 ## ✨ Versión Web (Recomendada)
 
-La versión web es una aplicación interactiva, moderna y 100% responsiva (Mobile-First) diseñada para ser utilizada desde cualquier dispositivo. 
+La calculadora web se adapta a pantallas de escritorio y móvil.
 
 **Características de la Web:**
-*   **Diseño Premium:** Interfaz oscura (Dark Mode) utilizando principios de *Glassmorphism*, con ventanas translúcidas, colores vibrantes y animaciones fluidas al interactuar con los elementos.
+*   **Diseño adaptable:** En escritorio, el resumen aparece junto al formulario. En móvil, se muestra debajo de las evaluaciones.
 *   **Totalmente Dinámica:** Añade sub-notas o múltiples cursos para tu PGA al instante sin tener que recargar la página.
-*   **Barra de Progreso Visual:** Observa cómo se llena en vivo el porcentaje de tu curso a medida que introduces notas.
+*   **Barra de progreso:** Consulta qué porcentaje del curso representan las notas ingresadas.
 *   **Sistema de Metas:** Si aún no completas el curso, la calculadora te dice exactamente qué nota necesitas en el resto de tus evaluaciones para lograr promedios desde 10.5 hasta 20.
 *   **Notificaciones Emergentes (Toasts):** Alertas visuales no obstructivas al calcular información o cometer errores.
 
 **🌐 Pruébalo ahora mismo:**
 La aplicación está construida únicamente con HTML5, CSS3 y Vanilla JavaScript, lo que la hace ultra ligera y perfecta para alojar gratuitamente en plataformas como Vercel o GitHub Pages.
-Para ejecutarla localmente, simplemente abre el archivo `https://calculadorauniversitaria.vercel.app` en tu navegador de preferencia.
+Abre [la app web](https://calculadorauniversitaria.vercel.app) o ejecuta la versión local abriendo [web/index.html](web/index.html) en tu navegador.
 
 ---
 

@@ -1,395 +1,580 @@
-function switchTab(tab) {
+const NOTA_MINIMA = 10.5;
+const courseGoals = [NOTA_MINIMA, 12, 14, 15, 16, 17, 18, 19, 20];
 
-    document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
-    document.getElementById(`tab-${tab}`).classList.add('active');
+const tabs = {
+    curso: {
+        button: document.getElementById('tab-curso'),
+        view: document.getElementById('view-curso'),
+        title: 'Calcula tu nota del curso',
+        description: 'Revisa tu avance y descubre qué nota necesitas para alcanzar tu meta.'
+    },
+    pga: {
+        button: document.getElementById('tab-pga'),
+        view: document.getElementById('view-pga'),
+        title: 'Calcula tu promedio general',
+        description: 'Consulta tu Promedio General Acumulado (PGA) ponderado por los créditos de tus cursos.'
+    }
+};
+const heroTitle = document.getElementById('hero-title');
+const heroDescription = document.getElementById('hero-description');
+let activeTab = 'curso';
 
-    document.querySelectorAll('.view').forEach(view => view.classList.remove('active'));
-    document.getElementById(`view-${tab}`).classList.add('active');
+const components = {
+    u1: { name: 'Unidad 1', weight: 0.20 },
+    parcial: { name: 'Examen Parcial', weight: 0.25 },
+    u2: { name: 'Unidad 2', weight: 0.20 },
+    final: { name: 'Examen Final', weight: 0.35 }
+};
+const courseComponents = Object.entries(components);
+for (const [id, component] of courseComponents) {
+    component.grade = document.getElementById(`nota-${id}`);
+    const toggle = document.getElementById(`check-sub-${id}`);
+    if (toggle) {
+        component.subnotes = {
+            toggle,
+            label: document.getElementById(`label-nota-${id}`),
+            single: document.getElementById(`single-${id}`),
+            multi: document.getElementById(`multi-${id}`),
+            addButton: document.querySelector(`#multi-${id} .btn-sm`),
+            list: document.getElementById(`subnotes-list-${id}`),
+            average: document.getElementById(`subnotes-average-${id}`),
+            evaluatedWeight: document.getElementById(`subnotes-weight-${id}`)
+        };
+    }
 }
 
-const pesos = {
-    u1: 0.20,
-    parcial: 0.25,
-    u2: 0.20,
-    final: 0.35
+const courseName = document.getElementById('courseName');
+const courseResetButton = document.getElementById('reset-curso');
+const coursePanel = document.getElementById('result-curso');
+const courseResult = {
+    panel: coursePanel,
+    score: coursePanel.querySelector('.score-display'),
+    title: document.getElementById('res-course-title'),
+    points: document.getElementById('res-puntos'),
+    goals: document.getElementById('res-metas-container'),
+    goalList: document.getElementById('res-metas-body'),
+    finalMessage: document.getElementById('res-final-message'),
+    progressBar: document.getElementById('res-progress'),
+    progressFill: document.getElementById('res-progress-fill'),
+    progressLabel: document.getElementById('res-porcentaje')
 };
-const NOTA_MINIMA = 10.5;
+
+const pgaList = document.getElementById('pga-courses-list');
+const pgaPanel = document.getElementById('result-pga');
+const pgaResult = {
+    panel: pgaPanel,
+    score: pgaPanel.querySelector('.score-display'),
+    value: document.getElementById('res-pga-value'),
+    reset: document.getElementById('reset-pga'),
+    message: document.getElementById('pga-msg')
+};
+
+const toastContainer = document.getElementById('toast-container');
+const invalidInputs = new Set();
+const subnoteFields = new WeakMap();
+const pgaFields = new WeakMap();
+
+let subnoteTemplate;
+let pgaCourseTemplate;
+let toastTemplate;
+let goalRows;
+let displayedProgress;
+
+function switchTab(tab) {
+    if (tab === activeTab) return;
+
+    setTabActive(tabs[activeTab], false);
+    const next = tabs[tab];
+    setTabActive(next, true);
+    heroTitle.textContent = next.title;
+    heroDescription.textContent = next.description;
+    activeTab = tab;
+}
+
+function setTabActive(tab, selected) {
+    tab.button.classList.toggle('active', selected);
+    tab.button.setAttribute('aria-pressed', selected);
+    tab.view.hidden = !selected;
+}
 
 function toggleSubnotes(compId) {
-    const isChecked = document.getElementById(`check-sub-${compId}`).checked;
-    const single = document.getElementById(`single-${compId}`);
-    const multi = document.getElementById(`multi-${compId}`);
+    const component = components[compId];
+    const { toggle, label, single, multi, list } = component.subnotes;
+    const checked = toggle.checked;
+    label.hidden = checked;
+    single.hidden = checked;
+    multi.hidden = !checked;
 
-    if (isChecked) {
-        single.classList.remove('active');
-        multi.classList.add('active');
-
-        if (document.getElementById(`subnotes-list-${compId}`).children.length === 0) {
-            addSubnote(compId);
-        }
-    } else {
-        multi.classList.remove('active');
-        single.classList.add('active');
+    if (checked) {
+        if (list.children.length === 0) addSubnote(compId, false);
+        updateUnitAverage(component);
     }
 }
 
-function addSubnote(compId) {
-    const list = document.getElementById(`subnotes-list-${compId}`);
-    const div = document.createElement('div');
-    div.className = 'subnote-item';
-    div.innerHTML = `
-        <div class="input-suffix-wrapper">
-            <input type="number" placeholder="Peso" min="0" max="100" class="sub-peso">
-            <span class="input-suffix">%</span>
-        </div>
-        <input type="number" placeholder="Nota" min="0" max="20" class="sub-nota">
-        <button class="btn-remove" onclick="this.parentElement.remove()" title="Eliminar"><i data-lucide="trash-2"></i></button>
-    `;
-    list.appendChild(div);
-    lucide.createIcons();
+function createTemplate(markup) {
+    const template = document.createElement('template');
+    template.innerHTML = markup;
+    return template.content.firstElementChild;
 }
 
-const nombresComponentes = {
-    u1: 'Unidad 1',
-    parcial: 'Examen Parcial',
-    u2: 'Unidad 2',
-    final: 'Examen Final'
-};
+function addSubnote(compId, focus = true) {
+    subnoteTemplate ??= createTemplate(`
+        <div class="subnote-item">
+            <label class="field">
+                <span>Peso</span>
+                <span class="input-suffix-wrapper">
+                    <input type="number" min="0" max="100" inputmode="decimal" class="sub-peso" aria-label="Peso de la subnota en porcentaje">
+                    <span class="input-suffix" aria-hidden="true">%</span>
+                </span>
+            </label>
+            <label class="field">
+                <span>Nota</span>
+                <input type="number" min="0" max="20" inputmode="decimal" class="sub-nota" aria-label="Nota de 0 a 20">
+            </label>
+            <button type="button" class="btn-remove" onclick="removeSubnote(this)" aria-label="Eliminar subnota" title="Eliminar subnota">
+                <svg class="icon" aria-hidden="true"><use href="#icon-trash"></use></svg>
+            </button>
+        </div>
+    `);
+
+    const row = subnoteTemplate.cloneNode(true);
+    const weight = row.querySelector('.sub-peso');
+    const grade = row.querySelector('.sub-nota');
+    const component = components[compId];
+    subnoteFields.set(row, { weight, grade, component, acceptedWeight: '' });
+    component.subnotes.list.appendChild(row);
+    if (focus) weight.focus();
+}
 
 function markInvalid(input) {
+    invalidInputs.add(input);
     input.classList.add('input-error');
-    input.addEventListener('input', function handler() {
-        input.classList.remove('input-error');
-        input.removeEventListener('input', handler);
-    }, { once: true });
+    input.setAttribute('aria-invalid', 'true');
 }
 
-function clearAllErrors() {
-    document.querySelectorAll('.input-error').forEach(el => el.classList.remove('input-error'));
+function removeSubnote(button) {
+    const row = button.parentElement;
+    const { weight, grade, component } = subnoteFields.get(row);
+    clearInputError(weight);
+    clearInputError(grade);
+    row.remove();
+    updateUnitAverage(component);
+    updateCourseReset();
 }
 
-function validateCourse() {
-    clearAllErrors();
-    let errors = [];
-    let hasAnyData = false;
-    const ids = ['u1', 'parcial', 'u2', 'final'];
+function hasCourseValue(input) {
+    if (input.type === 'text') return input.value.trim() !== '';
+    return input.type === 'number' && (input.value !== '' || input.validity.badInput);
+}
 
-    for (const compId of ids) {
-        const toggle = document.getElementById(`check-sub-${compId}`);
-        const hasSubnotes = toggle ? toggle.checked : false;
-        const nombre = nombresComponentes[compId];
+function updateCourseReset(editedField) {
+    if (editedField && hasCourseValue(editedField)) {
+        courseResetButton.disabled = false;
+        return;
+    }
 
-        if (hasSubnotes) {
-            const subnotes = document.getElementById(`subnotes-list-${compId}`).children;
+    for (const field of courseName.form.elements) {
+        if (hasCourseValue(field)) {
+            courseResetButton.disabled = false;
+            return;
+        }
+    }
 
-            if (subnotes.length === 0) {
-                errors.push(`${nombre}: Activa sub-notas pero no hay ninguna añadida.`);
-                continue;
-            }
+    courseResetButton.disabled = true;
+}
 
+function clearInputError(input) {
+    if (!invalidInputs.delete(input)) return;
+    input.classList.remove('input-error');
+    input.removeAttribute('aria-invalid');
+}
 
-            for (let item of subnotes) {
-                const pesoInput = item.querySelector('.sub-peso');
-                const notaInput = item.querySelector('.sub-nota');
-                const pesoVal = pesoInput.value.trim();
-                const notaVal = notaInput.value.trim();
+function clearCourseErrors() {
+    for (const input of invalidInputs) {
+        clearInputError(input);
+    }
+}
 
-                // Si ambos estan vacios, saltar
-                if (pesoVal === "" && notaVal === "") continue;
+function readSubnotes({ name, subnotes }, validate = false) {
+    const rows = subnotes.list.children;
+    let points = 0;
+    let weight = 0;
+    let totalWeight = 0;
+    let hasAnyGrade = false;
+    let issue;
 
-                const peso = parseFloat(pesoVal);
-                const nota = parseFloat(notaVal);
+    for (const row of rows) {
+        const { weight: weightInput, grade: gradeInput } = subnoteFields.get(row);
+        const rowWeight = weightInput.valueAsNumber;
+        const rowGrade = gradeInput.valueAsNumber;
+        const validWeight = rowWeight >= 0 && rowWeight <= 100;
+        const validGrade = rowGrade >= 0 && rowGrade <= 20;
+        const hasGrade = !Number.isNaN(rowGrade) || gradeInput.validity.badInput;
+        const hasWeight = !Number.isNaN(rowWeight) || weightInput.validity.badInput;
 
-                // Tiene nota pero no peso: error (necesitamos saber cuanto vale)
-                if (notaVal !== "" && (pesoVal === "" || isNaN(peso))) {
-                    markInvalid(pesoInput);
-                    errors.push(`${nombre}: Una sub-nota tiene nota pero le falta el peso.`);
-                }
+        if (hasGrade && !hasWeight) {
+            if (validate) markInvalid(weightInput);
+            issue ??= 'Falta el peso de una subnota.';
+        } else if (hasWeight && !validWeight) {
+            if (validate) markInvalid(weightInput);
+            issue ??= 'Cada peso debe estar entre 0% y 100%.';
+        }
 
-                // Validar rango del peso si esta presente
-                if (pesoVal !== "" && !isNaN(peso)) {
-                    if (peso < 0 || peso > 100) {
-                        markInvalid(pesoInput);
-                        errors.push(`${nombre}: El peso debe estar entre 0 y 100.`);
-                    }
-                }
+        if (hasGrade && !validGrade) {
+            if (validate) markInvalid(gradeInput);
+            issue ??= 'Cada nota debe estar entre 0 y 20.';
+        }
 
-                // Validar rango de la nota si esta presente
-                if (notaVal !== "" && !isNaN(nota)) {
-                    hasAnyData = true;
-                    if (nota < 0 || nota > 20) {
-                        markInvalid(notaInput);
-                        errors.push(`${nombre}: La nota debe estar entre 0 y 20.`);
-                    }
-                }
+        if (validWeight) totalWeight += rowWeight;
+        if (validGrade) hasAnyGrade = true;
+        if (validWeight && validGrade) {
+            points += rowGrade * (rowWeight / 100);
+            weight += rowWeight;
+        }
+    }
 
-                // Peso con nota = dato completo
-                if (pesoVal !== "" && notaVal !== "" && !isNaN(peso) && !isNaN(nota)) {
-                    hasAnyData = true;
-                }
-            }
+    const completeWeight = Math.abs(totalWeight - 100) <= 1e-9;
+    const averageIssue = issue ?? (completeWeight ? '' : `Los pesos suman ${Number(totalWeight.toFixed(10))}%.`);
+    const error = issue && `${name}: ${issue}`;
+    return { points, weight, totalWeight, hasAnyGrade, completeWeight, averageIssue, error };
+}
 
+function updateSubnoteInput(input, fields) {
+    const { component, weight } = fields;
+    let summary = readSubnotes(component);
+
+    if (input === weight && !input.validity.badInput) {
+        const value = input.valueAsNumber;
+        if (value < 0 || value > 100 || summary.totalWeight > 100 + 1e-9) {
+            input.value = fields.acceptedWeight;
+            summary = readSubnotes(component);
         } else {
-            const input = document.getElementById(`nota-${compId}`);
-            if (input && input.value.trim() !== "") {
-                hasAnyData = true;
-                const nota = parseFloat(input.value);
-                if (isNaN(nota) || nota < 0 || nota > 20) {
-                    markInvalid(input);
-                    errors.push(`${nombre}: La nota debe estar entre 0 y 20.`);
-                }
-            }
+            fields.acceptedWeight = input.value;
         }
     }
 
-    if (!hasAnyData) {
-        errors.push("Ingresa al menos una nota para calcular.");
-    }
-
-    return errors;
+    updateUnitAverage(component, summary);
 }
 
-function calculateComponent(compId) {
-    let acumuladoInterno = 0;
-    let porcentajeInternoCompletado = 0;
+function updateUnitAverage(component, summary = readSubnotes(component)) {
+    const { average, evaluatedWeight, addButton } = component.subnotes;
+    const { points, completeWeight, averageIssue } = summary;
+    const score = averageIssue ? '—' : points.toFixed(2);
+    const label = averageIssue ? `${averageIssue} Los pesos deben sumar 100%.` : '';
 
-    const toggle = document.getElementById(`check-sub-${compId}`);
-    const hasSubnotes = toggle ? toggle.checked : false;
+    addButton.hidden = completeWeight;
+    if (average.textContent !== score) average.textContent = score;
+    if (evaluatedWeight.textContent !== label) evaluatedWeight.textContent = label;
+}
 
-    if (hasSubnotes) {
-        const subnotes = document.getElementById(`subnotes-list-${compId}`).children;
-        for (let item of subnotes) {
-            const peso = parseFloat(item.querySelector('.sub-peso').value);
-            const notaText = item.querySelector('.sub-nota').value;
+function readCourse() {
+    clearCourseErrors();
+    let points = 0;
+    let progress = 0;
+    let hasAnyGrade = false;
+    let error;
 
-            if (!isNaN(peso) && notaText.trim() !== "") {
-                const nota = parseFloat(notaText);
-                acumuladoInterno += nota * (peso / 100.0);
-                porcentajeInternoCompletado += peso;
+    for (const [, component] of courseComponents) {
+        const { name, weight, grade, subnotes } = component;
+
+        if (!subnotes?.toggle.checked) {
+            const value = grade.valueAsNumber;
+            if (Number.isNaN(value)) continue;
+
+            hasAnyGrade = true;
+            if (value < 0 || value > 20) {
+                markInvalid(grade);
+                error ??= `${name}: La nota debe estar entre 0 y 20.`;
             }
+            points += value * weight;
+            progress += weight * 100;
+            continue;
         }
-    } else {
-        const input = document.getElementById(`nota-${compId}`);
-        if (input && input.value.trim() !== "") {
-            const nota = parseFloat(input.value);
-            if (!isNaN(nota)) {
-                acumuladoInterno = nota;
-                porcentajeInternoCompletado = 100;
-            }
-        }
+
+        const unit = readSubnotes(component, true);
+        updateUnitAverage(component, unit);
+        hasAnyGrade ||= unit.hasAnyGrade;
+        error ??= unit.error;
+        points += unit.points * weight;
+        progress += (unit.weight / 100) * (weight * 100);
     }
 
-    const pesoEnPromedio = pesos[compId];
-    return {
-        puntosGanados: acumuladoInterno * pesoEnPromedio,
-        avanceGlobal: (porcentajeInternoCompletado / 100.0) * (pesoEnPromedio * 100.0)
-    };
+    return { points, progress, error: error ?? (hasAnyGrade ? '' : 'Ingresa al menos una nota para calcular.') };
 }
 
 function calculateCourse() {
-    // Validar antes de calcular
-    const errors = validateCourse();
-    if (errors.length > 0) {
-        showToast(errors[0], "error");
+    updateCourseReset();
+    updateCourseTitle();
+    const { points, progress, error } = readCourse();
+    if (error) {
+        showToast(error, 'error');
         return;
     }
 
-    let sumaPuntos = 0;
-    let sumaProcentaje = 0;
+    const complete = progress >= 100;
+    const result = courseResult;
+    result.points.textContent = points.toFixed(2);
+    result.goals.hidden = complete;
+    result.finalMessage.hidden = !complete;
+    updateCourseProgress(progress);
 
-    const ids = ['u1', 'parcial', 'u2', 'final'];
-    ids.forEach(id => {
-        const res = calculateComponent(id);
-        sumaPuntos += res.puntosGanados;
-        sumaProcentaje += res.avanceGlobal;
-    });
-
-    const cName = document.getElementById('courseName').value.trim();
-    document.getElementById('res-course-title').innerText = cName ? `Resumen: ${cName}` : "Resumen del Curso";
-
-    document.getElementById('result-curso').classList.remove('hidden');
-
-    document.getElementById('res-porcentaje').innerText = `${sumaProcentaje.toFixed(1)}%`;
-    const bar = document.getElementById('res-progress-fill');
-    bar.style.width = '0%';
-    setTimeout(() => {
-        bar.style.width = `${sumaProcentaje}%`;
-        bar.style.backgroundColor = sumaProcentaje >= 100 ? 'var(--success)' : 'var(--warning)';
-    }, 100);
-
-    document.getElementById('res-puntos').innerText = sumaPuntos.toFixed(2);
-
-    const metasCont = document.getElementById('res-metas-container');
-    const metasBody = document.getElementById('res-metas-body');
-    const finalMsg = document.getElementById('res-final-message');
-
-    metasBody.innerHTML = '';
-    finalMsg.classList.remove('hidden', 'approved', 'failed');
-
-    if (sumaProcentaje < 100) {
-        metasCont.classList.remove('hidden');
-        finalMsg.classList.add('hidden');
-
-        const porcentajeRestante = 100 - sumaProcentaje;
-        const factorRestante = porcentajeRestante / 100.0;
-        const metas = [10.5, 12, 14, 15, 16, 17, 18, 19, 20];
-        let mathPossible = false;
-
-        metas.forEach(meta => {
-            const puntosFaltantes = meta - sumaPuntos;
-            const tr = document.createElement('tr');
-            let content = `<td>${meta}</td>`;
-
-            if (puntosFaltantes <= 0) {
-                content += `<td class="status-ok">¡YA LA TIENES!</td>`;
-                mathPossible = true;
-            } else {
-                const necesaria = puntosFaltantes / factorRestante;
-                if (necesaria > 20) {
-                    content += `<td class="status-bad">Imposible (>20)</td>`;
-                } else {
-                    content += `<td class="status-val">${necesaria.toFixed(2)}</td>`;
-                    mathPossible = true;
-                }
-            }
-            tr.innerHTML = content;
-            metasBody.appendChild(tr);
-        });
-
-        if (mathPossible) {
-            showToast("Calculado. Aún puedes aprobar.", "success");
-        } else {
-            showToast("Matemáticamente difícil. Revisa metas.", "error");
-        }
-
+    if (complete) {
+        const approved = points >= NOTA_MINIMA;
+        result.finalMessage.classList.toggle('approved', approved);
+        result.finalMessage.classList.toggle('failed', !approved);
+        result.finalMessage.textContent = approved ? 'Curso aprobado' : 'Curso reprobado';
+        showToast(approved ? 'Curso completado. ¡Aprobaste!' : 'Curso completado. No te alcanzó.',
+            approved ? 'success' : 'error');
+    } else if (renderCourseGoals(points, progress)) {
+        showToast('Calculado. Aún puedes aprobar.', 'success');
     } else {
-
-        metasCont.classList.add('hidden');
-        finalMsg.classList.remove('hidden');
-
-        if (sumaPuntos >= NOTA_MINIMA) {
-            finalMsg.classList.add('approved');
-            finalMsg.innerText = `¡APROBADO! Felicidades :D`;
-            showToast(`Curso completado. ¡Aprobaste!`, "success");
-        } else {
-            finalMsg.classList.add('failed');
-            finalMsg.innerText = `REPROBADO :c`;
-            showToast(`Curso completado. No te alcanzó.`, "error");
-        }
+        showToast('Matemáticamente difícil. Revisa metas.', 'error');
     }
+
+    revealResult(result);
+}
+
+function renderCourseGoals(points, progress) {
+    if (!goalRows) {
+        const fragment = document.createDocumentFragment();
+        goalRows = courseGoals.map(goal => {
+            const row = document.createElement('div');
+            const term = document.createElement('dt');
+            const answer = document.createElement('dd');
+            term.textContent = goal;
+            row.append(term, answer);
+            fragment.appendChild(row);
+            return { goal, answer };
+        });
+        courseResult.goalList.appendChild(fragment);
+    }
+
+    const remaining = (100 - progress) / 100;
+    let possible = false;
+    for (const { goal, answer } of goalRows) {
+        const needed = (goal - points) / remaining;
+        let status;
+        let label;
+
+        if (needed <= 0) {
+            status = 'status-ok';
+            label = 'Alcanzada';
+        } else if (needed > 20) {
+            status = 'status-bad';
+            label = '>20';
+        } else {
+            status = 'status-val';
+            label = needed.toFixed(2);
+        }
+
+        if (status !== 'status-bad') possible = true;
+        if (answer.className !== status) answer.className = status;
+        if (answer.textContent !== label) answer.textContent = label;
+    }
+
+    return possible;
+}
+
+function updateCourseProgress(progress) {
+    if (displayedProgress === progress) return;
+    displayedProgress = progress;
+
+    const { progressBar, progressFill, progressLabel } = courseResult;
+    const label = progress === 0 ? '0%' : `${progress.toFixed(1)}%`;
+    const bounded = Math.min(progress, 100);
+    progressLabel.textContent = label;
+    progressBar.setAttribute('aria-valuenow', bounded.toFixed(1));
+    progressBar.setAttribute('aria-valuetext', label);
+    progressFill.style.width = `${bounded}%`;
+    progressFill.classList.toggle('complete', progress >= 100);
+}
+
+function revealResult({ panel, score }) {
+    const { top, bottom } = score.getBoundingClientRect();
+    if (top < 0 || bottom > window.innerHeight) {
+        panel.scrollIntoView({ block: 'nearest' });
+    }
+}
+
+function setupStickySummary(column) {
+    const anchor = column.querySelector('.summary-anchor');
+    const stack = column.querySelector('.summary-stack');
+    if ('IntersectionObserver' in window) {
+        new IntersectionObserver(([entry]) => {
+            const passed = entry.boundingClientRect.width > 0 &&
+                !entry.isIntersecting && entry.boundingClientRect.bottom <= 0;
+            stack.classList.toggle('is-pinned', passed);
+        }, { root: document }).observe(anchor);
+    }
+
+    function updateSummaryFit() {
+        if (getComputedStyle(anchor).display === 'none') {
+            stack.classList.remove('is-pinned', 'is-too-tall');
+            return;
+        }
+
+        const inset = parseFloat(getComputedStyle(stack).top) || 0;
+        const availableHeight = document.documentElement.clientHeight - inset * 2;
+        stack.classList.toggle('is-too-tall', stack.offsetHeight > availableHeight);
+    }
+
+    if ('ResizeObserver' in window) {
+        new ResizeObserver(updateSummaryFit).observe(stack);
+    } else {
+        updateSummaryFit();
+    }
+    window.addEventListener('resize', updateSummaryFit);
+}
+
+function updateCourseTitle() {
+    courseResult.title.textContent = courseName.value.trim() || 'Resumen del curso';
 }
 
 function resetCourse() {
-    // 1. Limpiar nombre del curso
-    document.getElementById('courseName').value = '';
+    clearCourseErrors();
+    courseName.value = '';
 
-    // 2. Limpiar todos los inputs numéricos (notas de single y subnotas)
-    const viewCurso = document.getElementById('view-curso');
-    viewCurso.querySelectorAll('input[type="number"]').forEach(input => input.value = '');
-
-    // 3. Resetear los switches de subnotas a OFF
-    const ids = ['u1', 'u2'];
-    ids.forEach(compId => {
-        const checkbox = document.getElementById(`check-sub-${compId}`);
-        if (checkbox && checkbox.checked) {
-            checkbox.checked = false;
-            toggleSubnotes(compId); // Esto volverá a ocultar la lista multi-input y mostrar single-input
+    for (const [id, component] of courseComponents) {
+        const { grade, subnotes } = component;
+        grade.value = '';
+        if (subnotes) {
+            subnotes.toggle.checked = false;
+            toggleSubnotes(id);
+            subnotes.list.replaceChildren();
+            updateUnitAverage(component);
         }
-        // Vaciar la lista de subnotas para que empiece de cero la próxima vez
-        document.getElementById(`subnotes-list-${compId}`).innerHTML = '';
-    });
+    }
 
-    // 4. Ocultar el panel de resultados completo
-    document.getElementById('result-curso').classList.add('hidden');
-
+    const result = courseResult;
+    updateCourseTitle();
+    result.points.textContent = '—';
+    result.goals.hidden = true;
+    result.finalMessage.hidden = true;
+    courseResetButton.disabled = true;
+    updateCourseProgress(0);
+    courseName.focus();
     showToast('Calculadora de curso reiniciada', 'success');
 }
 
-function addPgaCourse() {
-    const list = document.getElementById('pga-courses-list');
-    const rowCount = list.children.length + 1;
-    const div = document.createElement('div');
-    div.className = 'pga-row';
-    div.innerHTML = `
-        <input type="text" placeholder="Nombre (Ej. Física 1)" class="pga-nombre">
-        <input type="number" placeholder="Nota" min="0" max="20" class="pga-nota">
-        <input type="number" placeholder="Créditos" min="1" class="pga-creditos">
-        <button class="btn-remove" onclick="this.parentElement.remove()" title="Eliminar"><i data-lucide="trash-2"></i></button>
-    `;
-    list.appendChild(div);
-    lucide.createIcons();
+function addPgaCourse(focus = false) {
+    pgaCourseTemplate ??= createTemplate(`
+        <div class="pga-row">
+            <label class="field">
+                <span>Nombre <span class="optional">(opcional)</span></span>
+                <input type="text" class="pga-nombre">
+            </label>
+            <label class="field">
+                <span>Nota final</span>
+                <input type="number" min="0" max="20" inputmode="decimal" class="pga-nota">
+            </label>
+            <label class="field">
+                <span>Créditos</span>
+                <input type="number" min="1" inputmode="numeric" class="pga-creditos">
+            </label>
+            <button type="button" class="btn-remove" onclick="this.parentElement.remove()" aria-label="Eliminar curso" title="Eliminar curso">
+                <svg class="icon" aria-hidden="true"><use href="#icon-trash"></use></svg>
+            </button>
+        </div>
+    `);
+
+    const row = pgaCourseTemplate.cloneNode(true);
+    pgaFields.set(row, {
+        grade: row.querySelector('.pga-nota'),
+        credits: row.querySelector('.pga-creditos')
+    });
+    pgaList.appendChild(row);
+    if (focus) row.querySelector('.pga-nombre').focus();
 }
 
 function calculatePga() {
-    let sumaProductos = 0;
-    let sumaCreditos = 0;
-
-    const rows = document.getElementById('pga-courses-list').children;
+    const rows = pgaList.children;
     if (rows.length === 0) {
-        showToast("Por favor añade al menos un curso.", "error");
+        showToast('Por favor añade al menos un curso.', 'error');
         return;
     }
 
-    for (let row of rows) {
-        const nota = parseFloat(row.querySelector('.pga-nota').value);
-        const creditos = parseInt(row.querySelector('.pga-creditos').value);
+    let totalPoints = 0;
+    let totalCredits = 0;
+    for (const row of rows) {
+        const { grade, credits } = pgaFields.get(row);
+        const gradeValue = grade.valueAsNumber;
+        const creditValue = parseInt(credits.value, 10);
 
-        if (!isNaN(nota) && !isNaN(creditos) && creditos > 0) {
-            sumaProductos += (nota * creditos);
-            sumaCreditos += creditos;
+        if (!Number.isNaN(gradeValue) && creditValue > 0) {
+            totalPoints += gradeValue * creditValue;
+            totalCredits += creditValue;
         }
     }
 
-    if (sumaCreditos > 0) {
-        const pga = sumaProductos / sumaCreditos;
-        document.getElementById('result-pga').classList.remove('hidden');
-        document.getElementById('res-pga-value').innerText = pga.toFixed(2);
+    if (totalCredits === 0) {
+        showToast('No se ingresaron créditos válidos.', 'error');
+        return;
+    }
 
-        let msg = "";
-        if (pga < 10.5) {
-            msg = "¡Alerta Roja! Tu ciclo está en peligro. ¡Cuidado!";
-        } else if (pga >= 10.5 && pga < 15) {
-            msg = "Aprobado, pero tranquilo. Sigue esforzándote para subir ese promedio.";
-        } else {
-            msg = "¡Excelente promedio! Sigue así, estás volando alto.";
-        }
-        document.getElementById('pga-msg').innerText = msg;
+    const pga = totalPoints / totalCredits;
+    const result = pgaResult;
+    result.value.textContent = pga.toFixed(2);
+    result.reset.hidden = false;
+    result.message.hidden = false;
 
-        showToast(`Tu PGA ha sido calculado.`, "success");
+    if (pga < NOTA_MINIMA) {
+        result.message.textContent = 'Tu promedio está por debajo de 10.5.';
+    } else if (pga >= NOTA_MINIMA && pga < 15) {
+        result.message.textContent = 'Tu promedio alcanza el mínimo de 10.5.';
     } else {
-        showToast("No se ingresaron créditos válidos.", "error");
+        result.message.textContent = 'Buen resultado. Tu promedio es de 15 o más.';
     }
+
+    showToast('Tu PGA ha sido calculado.', 'success');
+    revealResult(result);
 }
 
 function resetPga() {
-    document.getElementById('result-pga').classList.add('hidden');
-
-    document.getElementById('pga-courses-list').innerHTML = '';
-
-    addPgaCourse();
-
+    pgaResult.value.textContent = '—';
+    pgaResult.message.hidden = true;
+    pgaResult.reset.hidden = true;
+    pgaList.replaceChildren();
+    addPgaCourse(true);
     showToast('Calculadora de PGA reiniciada', 'success');
 }
 
-function showToast(message, type = "success") {
-    const container = document.getElementById('toast-container');
-    const toast = document.createElement('div');
-    toast.className = `toast ${type}`;
+function showToast(message, type = 'success') {
+    toastTemplate ??= createTemplate(`
+        <div class="toast success">
+            <svg class="icon" aria-hidden="true"><use href="#icon-check"></use></svg>
+            <span></span>
+        </div>
+    `);
 
-    const icon = type === "success"
-        ? '<i data-lucide="check-circle"></i>'
-        : '<i data-lucide="alert-circle"></i>';
-
-    toast.innerHTML = `${icon} <span>${message}</span>`;
-    container.appendChild(toast);
-    lucide.createIcons();
+    const toast = toastTemplate.cloneNode(true);
+    if (type !== 'success') {
+        toast.className = `toast ${type}`;
+        toast.firstElementChild.firstElementChild.setAttribute('href', '#icon-alert');
+    }
+    toast.lastElementChild.textContent = message;
+    toastContainer.appendChild(toast);
 
     setTimeout(() => {
-        toast.style.animation = "fadeOut 0.4s ease forwards";
+        toast.style.animation = 'fadeOut 0.4s ease forwards';
         setTimeout(() => toast.remove(), 400);
     }, 3500);
 }
 
-window.onload = () => {
-    addPgaCourse();
-}
+tabs.curso.view.addEventListener('input', ({ target }) => {
+    if (target.type === 'number') {
+        const row = target.closest('.subnote-item');
+        if (row) updateSubnoteInput(target, subnoteFields.get(row));
+    }
+    clearInputError(target);
+    if (target.type === 'text' || target.type === 'number') {
+        updateCourseReset(target);
+    }
+}, { capture: true });
+courseName.addEventListener('input', updateCourseTitle);
+window.addEventListener('pageshow', () => {
+    updateCourseReset();
+    updateCourseTitle();
+});
+updateCourseReset();
+document.querySelectorAll('.summary-column').forEach(setupStickySummary);
+addPgaCourse();
